@@ -201,33 +201,45 @@ async function fetchUnsplashPhoto(query, index) {
     throw new Error("Missing UNSPLASH_ACCESS_KEY environment variable.");
   }
 
-  const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(
-    query
-  )}&per_page=5&orientation=portrait`;
+  const candidateQueries = [
+    query,
+    "calisthenics workout",
+    "gym workout",
+  ].filter(Boolean);
 
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Client-ID ${accessKey}`,
-    },
-  });
+  let photo = null;
 
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(
-      `Unsplash request failed (${res.status}) for query "${query}": ${errBody}`
-    );
+  for (const q of candidateQueries) {
+    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(
+      q
+    )}&per_page=5&orientation=portrait`;
+
+    const res = await fetch(url, {
+      headers: {
+        Authorization: `Client-ID ${accessKey}`,
+      },
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw new Error(
+        `Unsplash request failed (${res.status}) for query "${q}": ${errBody}`
+      );
+    }
+
+    const data = await res.json();
+    const results = data.results || [];
+    if (results.length > 0) {
+      photo = results[index % results.length];
+      break;
+    }
   }
-
-  const data = await res.json();
-  const results = data.results || [];
-  const photo = results[index % (results.length || 1)] || results[0];
 
   const imageUrl = photo?.urls?.regular || photo?.urls?.full;
   if (!imageUrl) {
-    throw new Error(`No Unsplash photo found for "${query}"`);
+    throw new Error(`No Unsplash photo found for "${query}" or fallback queries`);
   }
 
-  // Trigger Unsplash download tracking endpoint per API guidelines
   if (photo.links?.download_location) {
     await fetch(photo.links.download_location, {
       headers: {
