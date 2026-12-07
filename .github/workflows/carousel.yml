@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 13 * * *" # Runs daily at 13:00 UTC (8:00 AM EST)
   workflow_dispatch: # Manual "Run workflow" button in GitHub
+    inputs:
+      format:
+        description: "Optional format override (mission, myth, rank_test, mistakes, challenge, progression, mindset)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -33,6 +38,7 @@ jobs:
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          FORMAT: ${{ github.event.inputs.format }}
         run: npm start
 
       - name: Commit updated topic history
