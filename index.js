@@ -1,11 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
-import { GoogleGenAI, Type } from "@google/genai";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
-import { google } from "googleapis";
+import {
+  BRAND,
+  FORMATS,
+  WEEKLY_SCHEDULE,
+  buildPrompt,
+} from "./content.js";
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
+const MARGIN = 80;
 const FONT_FILE = path.resolve("assets/rajdhani-v17-latin-600.woff2");
 const FONT_EXISTS = fs.existsSync(FONT_FILE);
 const REGISTERED_FAMILY = FONT_EXISTS
@@ -15,49 +20,23 @@ const FONT_FAMILY =
   (typeof REGISTERED_FAMILY === "string" && REGISTERED_FAMILY) ||
   (FONT_EXISTS ? "Rajdhani" : "sans-serif");
 
+// PREVIEW=1 renders a sample carousel locally with plain backgrounds:
+// no Gemini, Unsplash or Google Drive calls. Good for checking the design.
+const PREVIEW = process.env.PREVIEW === "1";
+
 console.log("Rajdhani font exists:", FONT_EXISTS, "family:", FONT_FAMILY);
 
-const BISON_ARMY_TOPICS = [
-  "Why Motivation Fails",
-  "How to Build Workout Discipline in 30 Days",
-  "Why Most People Quit Their Fitness Goals",
-  "The Power of Static Holds",
-  "The Psychology of Workout Streaks",
-  "How Long Does It Really Take to Build an Exercise Habit?",
-  "What Happens When You Exercise for 15 Minutes Every Day?",
-  "Never Miss Twice",
-  "Why Calisthenics Builds Real-World Strength",
-  "The Difference Between Training for Appearance and Performance",
-  "Why Consistency Beats Intensity",
-  "The Science of Daily Movement",
-  "Why Stabilizer Muscles Matter More Than You Think",
-  "The Identity Shift",
-  "The Beginner's Guide to Calisthenics",
-  "Why Discipline Beats Willpower Every Time",
-  "How to Build a 15-Minute Daily Movement Habit",
-  "The Truth About Static Holds and Tendon Strength",
-  "Why You Don't Need a Gym for Real Strength",
-  "How to Bounce Back After Breaking a Workout Streak",
-  "Training for Longevity vs. Short-Term Burnout",
-  "What Happens When You Train Before Checking Your Phone",
-  "Why Boring Basics Outperform Fancy Workouts",
-  "How to Stop Negotiating With Yourself on Tough Days",
-  "The Role of Core Tension in Every Bodyweight Move",
-  "Why Show-Up Days Matter More Than PR Days",
-  "How Identity Shapes What You Do When Nobody Is Watching",
-  "Mastering Push, Pull, and Hinge With Bodyweight",
-  "Why Consistency Feels Slow Until Suddenly It Isn't",
-  "Building a Routine You Can Keep When Life Gets Busy",
-];
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY?.trim() });
+// ---------------------------------------------------------------------------
+// Topic selection
+// ---------------------------------------------------------------------------
 
 function readHistory() {
   const filePath = path.resolve("history.json");
-  if (!fs.existsSync(filePath)) return { usedTopics: [] };
+  if (!fs.existsSync(filePath)) return { used: {} };
   const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  return {
-    usedTopics: Array.isArray(parsed.usedTopics) ? parsed.usedTopics : [],
-  };
+  // Older history files only had a flat usedTopics list; those topics now
+  // belong to the old system, so each format simply starts fresh.
+  return { used: parsed.used && typeof parsed.used === "object" ? parsed.used : {} };
 }
 
 function saveHistory(data) {
@@ -67,42 +46,33 @@ function saveHistory(data) {
   );
 }
 
-function pickNextTopic(usedTopics) {
-  const usedSet = new Set(
-    usedTopics.map((t) => String(t).trim().toLowerCase())
-  );
-  const remaining = BISON_ARMY_TOPICS.filter(
-    (topic) => !usedSet.has(topic.toLowerCase())
-  );
-
-  // Once all 15 articles have been used, reset the cycle cleanly
-  const pool = remaining.length > 0 ? remaining : BISON_ARMY_TOPICS;
-  const cycleReset = remaining.length === 0;
-
-  return {
-    topic: pool[0],
-    cycleReset,
-  };
+function todaysFormat(date = new Date()) {
+  if (process.env.FORMAT && FORMATS[process.env.FORMAT]) return process.env.FORMAT;
+  // Use Toronto time so a late-UTC run never lands on the wrong weekday
+  const weekday = new Date(
+    date.toLocaleString("en-US", { timeZone: "America/Toronto" })
+  ).getDay();
+  return WEEKLY_SCHEDULE[weekday];
 }
 
-async function generateCarouselPlan(usedTopics) {
-  const { topic: selectedTopic, cycleReset } = pickNextTopic(usedTopics);
+function pickNextTopic(formatKey, history) {
+  const topics = FORMATS[formatKey].topics;
+  const used = new Set((history.used[formatKey] || []).map((t) => t.toLowerCase()));
+  const remaining = topics.filter((t) => !used.has(t.toLowerCase()));
+  const cycleReset = remaining.length === 0;
+  return { topic: (cycleReset ? topics : remaining)[0], cycleReset };
+}
+
+// ---------------------------------------------------------------------------
+// Content generation (Gemini)
+// ---------------------------------------------------------------------------
+
+async function generateCarouselPlan(formatKey, topic) {
+  const { GoogleGenAI, Type } = await import("@google/genai");
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY?.trim() });
   const models = ["gemini-3.5-flash-lite", "gemini-3.6-flash"];
   const attemptsPerModel = 2;
-
-  const prompt = `You are the Content Strategist for Bison Army (bisonarmy.ca), a fitness and discipline platform focused on calisthenics, habit formation, workout consistency, identity building, psychology, and long-term health.
-Core concepts to weave in naturally where fitting: Daily Missions, Workout Streaks, Discipline, Identity Building, Calisthenics, and 15-Minute Workouts.
-
-Use this exact selected article topic: "${selectedTopic}"
-
-Generate a 5-slide Instagram carousel package matching Bison Army's voice:
-1. "topic": must be "${selectedTopic}"
-2. "label": a short, punchy headline/hook (3-8 words) that sparks curiosity
-3. "caption": 100-150 words, conversational tone, motivational yet evidence-based, Grade 6-8 reading level, mentions Bison Army naturally, includes a call-to-action to read the full article on Bison Army, and ends with a single engaging question
-4. "hashtags": array of EXACTLY 5 strings, always including "#bisonarmy" plus 4 relevant tags (each starting with "#")
-5. "slides": array of EXACTLY 5 objects (progressive lesson from Slide 1 to Slide 5, ending with a strong takeaway on Slide 5), each with:
-  - "overlay_text": short title + 1-2 short sentences (keep it concise so it fits cleanly on a 1080x1350 slide, roughly 12-24 words total)
-  - "photo_query": a clean 2-3 word stock photo search query (calisthenics, bodyweight training, gym, outdoor workout, focus, or discipline; no text or watermarks)`;
+  const prompt = buildPrompt(formatKey, topic);
 
   const schemaConfig = {
     responseMimeType: "application/json",
@@ -110,332 +80,472 @@ Generate a 5-slide Instagram carousel package matching Bison Army's voice:
       type: Type.OBJECT,
       properties: {
         topic: { type: Type.STRING },
-        label: { type: Type.STRING },
+        hook: { type: Type.STRING },
         caption: { type: Type.STRING },
-        hashtags: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
+        hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
         slides: {
           type: Type.ARRAY,
           items: {
             type: Type.OBJECT,
             properties: {
-              overlay_text: { type: Type.STRING },
+              headline: { type: Type.STRING },
+              body: { type: Type.STRING },
               photo_query: { type: Type.STRING },
             },
-            required: ["overlay_text", "photo_query"],
+            required: ["headline", "body", "photo_query"],
           },
         },
       },
-      required: ["topic", "label", "caption", "hashtags", "slides"],
+      required: ["topic", "hook", "caption", "hashtags", "slides"],
     },
   };
 
   let lastError;
-
   for (const model of models) {
     for (let attempt = 1; attempt <= attemptsPerModel; attempt++) {
       try {
         const response = await ai.models.generateContent({
           model,
           contents: prompt,
-          config: {
-            ...schemaConfig,
-            abortSignal: AbortSignal.timeout(30000),
-          },
+          config: { ...schemaConfig, abortSignal: AbortSignal.timeout(30000) },
         });
-
         const parsed = JSON.parse(response.text);
-        const normalizedTags = Array.isArray(parsed.hashtags)
-          ? parsed.hashtags
-              .map((tag) => {
-                const clean = String(tag).trim().replace(/^#+/, "");
-                return clean ? `#${clean}` : null;
-              })
-              .filter(Boolean)
-          : [];
-
-        if (!normalizedTags.some((t) => t.toLowerCase() === "#bisonarmy")) {
-          normalizedTags.unshift("#bisonarmy");
+        if (!Array.isArray(parsed.slides) || parsed.slides.length < 5) {
+          throw new Error(`Expected 5 slides, got ${parsed.slides?.length}`);
         }
-
-        return {
-          ...parsed,
-          topic: selectedTopic,
-          cycleReset,
-          hashtags: normalizedTags.slice(0, 5),
-        };
+        return normalizePlan(parsed, formatKey, topic);
       } catch (err) {
         lastError = err;
         const msg = err?.message || String(err);
-        console.warn(
-          `[${model}] attempt ${attempt}/${attemptsPerModel} failed: ${msg}`
-        );
-
-        // No point retrying the same model if it isn't available (404)
-        if (msg.includes("404")) {
-          break;
-        }
-
-        const waitMs = 3000 * attempt + Math.floor(Math.random() * 1000);
-        await new Promise((r) => setTimeout(r, waitMs));
+        console.warn(`[${model}] attempt ${attempt}/${attemptsPerModel} failed: ${msg}`);
+        if (msg.includes("404")) break;
+        await new Promise((r) => setTimeout(r, 3000 * attempt + Math.random() * 1000));
       }
     }
   }
-
   throw lastError;
 }
+
+function normalizePlan(parsed, formatKey, topic) {
+  const tags = (Array.isArray(parsed.hashtags) ? parsed.hashtags : [])
+    .map((tag) => String(tag).trim().replace(/^#+/, "").replace(/\s+/g, ""))
+    .filter(Boolean)
+    .map((t) => `#${t.toLowerCase()}`);
+  const unique = [...new Set(["#bisonarmy", ...tags])].slice(0, 5);
+
+  return {
+    ...parsed,
+    topic,
+    format: formatKey,
+    hashtags: unique,
+    slides: parsed.slides.slice(0, 5).map((s) => ({
+      headline: String(s.headline || "").trim().toUpperCase(),
+      // Models sometimes send a literal backslash-n instead of a newline
+      body: String(s.body || "").replace(/\\n/g, "\n").trim(),
+      photo_query: String(s.photo_query || "bodyweight workout").trim(),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Photos (Unsplash)
+// ---------------------------------------------------------------------------
 
 function appendUtmParams(rawUrl, appName = "ig-carousel-bot") {
   if (!rawUrl) return "https://unsplash.com";
   const sep = rawUrl.includes("?") ? "&" : "?";
-  return `${rawUrl}${sep}utm_source=${encodeURIComponent(
-    appName
-  )}&utm_medium=referral`;
+  return `${rawUrl}${sep}utm_source=${encodeURIComponent(appName)}&utm_medium=referral`;
 }
 
-async function fetchUnsplashPhoto(query, index) {
+async function fetchUnsplashPhoto(query, index, usedIds) {
   const accessKey = process.env.UNSPLASH_ACCESS_KEY?.trim();
-  if (!accessKey) {
-    throw new Error("Missing UNSPLASH_ACCESS_KEY environment variable.");
-  }
+  if (!accessKey) throw new Error("Missing UNSPLASH_ACCESS_KEY environment variable.");
 
-  const candidateQueries = [
-    query,
-    "calisthenics workout",
-    "gym workout",
-  ].filter(Boolean);
-
+  const candidateQueries = [query, "bodyweight workout", "home workout"].filter(Boolean);
   let photo = null;
 
   for (const q of candidateQueries) {
     const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(
       q
-    )}&per_page=5&orientation=portrait`;
-
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Client-ID ${accessKey}`,
-      },
-    });
-
+    )}&per_page=10&orientation=portrait&content_filter=high`;
+    const res = await fetch(url, { headers: { Authorization: `Client-ID ${accessKey}` } });
     if (!res.ok) {
       const errBody = await res.text().catch(() => "");
-      throw new Error(
-        `Unsplash request failed (${res.status}) for query "${q}": ${errBody}`
-      );
+      throw new Error(`Unsplash request failed (${res.status}) for query "${q}": ${errBody}`);
     }
-
-    const data = await res.json();
-    const results = data.results || [];
-    if (results.length > 0) {
-      photo = results[index % results.length];
+    const results = (await res.json()).results || [];
+    // Avoid showing the same photo twice in one carousel
+    const fresh = results.filter((p) => !usedIds.has(p.id));
+    if (fresh.length > 0) {
+      photo = fresh[index % fresh.length];
       break;
     }
   }
 
   const imageUrl = photo?.urls?.regular || photo?.urls?.full;
-  if (!imageUrl) {
-    throw new Error(`No Unsplash photo found for "${query}" or fallback queries`);
-  }
+  if (!imageUrl) throw new Error(`No Unsplash photo found for "${query}" or fallback queries`);
+  usedIds.add(photo.id);
 
   if (photo.links?.download_location) {
     await fetch(photo.links.download_location, {
-      headers: {
-        Authorization: `Client-ID ${accessKey}`,
-      },
+      headers: { Authorization: `Client-ID ${accessKey}` },
     }).catch(() => {});
   }
 
   const imgRes = await fetch(imageUrl);
-  if (!imgRes.ok) {
-    throw new Error(`Failed to download Unsplash image (${imgRes.status})`);
-  }
+  if (!imgRes.ok) throw new Error(`Failed to download Unsplash image (${imgRes.status})`);
 
   const photographerName = photo.user?.name || "Unsplash Photographer";
-  const profileUrl = appendUtmParams(
-    photo.user?.links?.html || "https://unsplash.com"
-  );
-
+  const profileUrl = appendUtmParams(photo.user?.links?.html || "https://unsplash.com");
   return {
     buffer: Buffer.from(await imgRes.arrayBuffer()),
     creditLine: `Slide ${index + 1}: Photo by ${photographerName} on Unsplash (${profileUrl})`,
   };
 }
 
-function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = text.split(/\s+/);
-  const lines = [];
-  let currentLine = "";
+// ---------------------------------------------------------------------------
+// Slide rendering
+// ---------------------------------------------------------------------------
 
-  for (const word of words) {
-    const testLine = currentLine ? `${currentLine} ${word}` : word;
-    if (ctx.measureText(testLine).width > maxWidth && currentLine) {
-      lines.push(currentLine);
-      currentLine = word;
-    } else {
-      currentLine = testLine;
+function font(size) {
+  return `600 ${size}px "${FONT_FAMILY}", sans-serif`;
+}
+
+// Wrap text (respecting explicit \n line breaks) to a max width.
+function wrapLines(ctx, text, maxWidth) {
+  const out = [];
+  for (const para of String(text).split("\n")) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let line = "";
+    for (const word of words) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        out.push({ text: line });
+        line = word;
+      } else {
+        line = test;
+      }
     }
+    out.push({ text: line, paraEnd: true });
   }
-  if (currentLine) lines.push(currentLine);
+  return out;
+}
 
-  const totalHeight = lines.length * lineHeight;
-  let startY = y - totalHeight / 2 + lineHeight / 2;
-
-  for (const line of lines) {
-    ctx.fillText(line, x, startY);
-    startY += lineHeight;
+// Shrink font size until the block fits within maxHeight.
+function fitBlock(ctx, text, maxWidth, maxHeight, startSize, minSize, lineRatio) {
+  for (let size = startSize; size >= minSize; size -= 2) {
+    ctx.font = font(size);
+    const lines = wrapLines(ctx, text, maxWidth);
+    const lh = Math.round(size * lineRatio);
+    const paraGap = Math.round(size * 0.35);
+    const paras = lines.filter((l) => l.paraEnd).length;
+    const height = lines.length * lh + Math.max(0, paras - 1) * paraGap;
+    if (height <= maxHeight || size === minSize) {
+      return { size, lines, lh, paraGap, height };
+    }
   }
 }
 
-async function renderSlidePng(photoBuffer, overlayText, slideNum, totalSlides) {
+function drawBlock(ctx, block, x, y) {
+  ctx.font = font(block.size);
+  let cy = y;
+  for (const line of block.lines) {
+    ctx.fillText(line.text, x, cy);
+    cy += block.lh + (line.paraEnd ? block.paraGap : 0);
+  }
+}
+
+function drawPhoto(ctx, img) {
+  if (!img) {
+    // Preview / fallback background
+    const g = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+    g.addColorStop(0, "#2b2b2b");
+    g.addColorStop(1, "#0d0d0d");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    return;
+  }
+  const scale = Math.max(WIDTH / img.width, HEIGHT / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+}
+
+async function renderSlidePng(photoBuffer, slide, slideNum, totalSlides, formatKey) {
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext("2d");
+  const fmt = FORMATS[formatKey];
+  const isCover = slideNum === 1;
+  const isCta = slideNum === totalSlides;
 
-  const img = await loadImage(photoBuffer);
-  const scale = Math.max(WIDTH / img.width, HEIGHT / img.height);
-  const drawW = img.width * scale;
-  const drawH = img.height * scale;
-  const drawX = (WIDTH - drawW) / 2;
-  const drawY = (HEIGHT - drawH) / 2;
-  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  drawPhoto(ctx, photoBuffer ? await loadImage(photoBuffer) : null);
 
-  // Dark gradient over the photo
+  // Cover keeps more of the photo visible at the top; inner slides are darker
+  // because they carry more text.
   const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-  grad.addColorStop(0, "rgba(0, 0, 0, 0.45)");
-  grad.addColorStop(0.5, "rgba(0, 0, 0, 0.6)");
-  grad.addColorStop(1, "rgba(0, 0, 0, 0.7)");
+  if (isCover) {
+    grad.addColorStop(0, "rgba(0,0,0,0.25)");
+    grad.addColorStop(0.45, "rgba(0,0,0,0.45)");
+    grad.addColorStop(1, "rgba(0,0,0,0.92)");
+  } else {
+    grad.addColorStop(0, "rgba(0,0,0,0.70)");
+    grad.addColorStop(1, "rgba(0,0,0,0.85)");
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-  // Backing box behind main text for strong contrast
-  ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-  ctx.fillRect(70, HEIGHT / 2 - 220, WIDTH - 140, 440);
+  const textW = WIDTH - MARGIN * 2;
 
-  // Main overlay text centered (weight 600 to match the woff2 file)
-  const safeText = String(overlayText || "").trim() || "Bison Army";
+  // Top bar: brand + slide counter
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  ctx.font = font(34);
+  ctx.fillStyle = BRAND.accent;
+  ctx.fillText(BRAND.name, MARGIN, 64);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "rgba(255,255,255,0.8)";
+  ctx.fillText(`${slideNum}/${totalSlides}`, WIDTH - MARGIN, 64);
+  ctx.textAlign = "left";
+
+  // Format tag pill
+  const tag = fmt.tag;
+  ctx.font = font(30);
+  const pillW = ctx.measureText(tag).width + 44;
+  const pillH = 54;
+
+  // Layout zones
+  const bottomReserve = isCover || isCta ? 170 : 110;
+  const zoneBottom = HEIGHT - bottomReserve;
+  const zoneTop = isCover ? 560 : 200;
+
+  const headline = fitBlock(
+    ctx, slide.headline, textW, isCover ? 420 : 260,
+    isCover ? 118 : 84, isCover ? 72 : 56, 1.0
+  );
+  const body = slide.body
+    ? fitBlock(ctx, slide.body, textW, zoneBottom - zoneTop - headline.height - pillH - 120,
+        isCover ? 46 : 50, 34, 1.3)
+    : null;
+
+  const gapPill = 36;
+  const gapBody = 40;
+  const blockH = pillH + gapPill + headline.height + (body ? gapBody + body.height : 0);
+  // Cover text sits at the bottom; inner slides are vertically centred.
+  let y = isCover
+    ? zoneBottom - blockH
+    : Math.max(zoneTop, zoneTop + (zoneBottom - zoneTop - blockH) / 2);
+
+  // Pill
+  ctx.fillStyle = BRAND.accent;
+  roundRect(ctx, MARGIN, y, pillW, pillH, 10);
+  ctx.fill();
+  ctx.fillStyle = "#000";
+  ctx.font = font(30);
+  ctx.textBaseline = "middle";
+  ctx.fillText(tag, MARGIN + 22, y + pillH / 2 + 2);
+  ctx.textBaseline = "top";
+  y += pillH + gapPill;
+
+  // Headline
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `600 48px "${FONT_FAMILY}", sans-serif`;
-  ctx.textAlign = "center";
-  drawWrappedText(ctx, safeText, WIDTH / 2, HEIGHT / 2, WIDTH - 200, 64);
+  drawBlock(ctx, headline, MARGIN, y);
+  y += headline.height + gapBody;
+
+  // Accent rule under headline
+  ctx.fillStyle = BRAND.accent;
+  ctx.fillRect(MARGIN, y - gapBody / 2 - 3, 90, 6);
+
+  // Body
+  if (body) {
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    drawBlock(ctx, body, MARGIN, y);
+  }
+
+  // Footer
+  ctx.textBaseline = "alphabetic";
+  if (isCover) {
+    ctx.font = font(36);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "right";
+    // Rajdhani has no arrow glyph, so draw the arrow by hand
+    const ax = WIDTH - MARGIN;
+    const ay = HEIGHT - 92;
+    ctx.fillText("SWIPE", ax - 70, HEIGHT - 80);
+    ctx.strokeStyle = BRAND.accent;
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(ax - 50, ay);
+    ctx.lineTo(ax, ay);
+    ctx.moveTo(ax - 16, ay - 16);
+    ctx.lineTo(ax, ay);
+    ctx.lineTo(ax - 16, ay + 16);
+    ctx.stroke();
+    ctx.textAlign = "left";
+  } else if (isCta) {
+    ctx.fillStyle = BRAND.accent;
+    ctx.fillRect(0, HEIGHT - 140, WIDTH, 140);
+    ctx.fillStyle = "#000";
+    ctx.font = font(44);
+    ctx.textAlign = "center";
+    ctx.fillText(`START YOUR STREAK  ·  ${BRAND.url.toUpperCase()}`, WIDTH / 2, HEIGHT - 55);
+    ctx.textAlign = "left";
+  } else {
+    // Progress bar so people know there is more to swipe
+    const barW = textW;
+    ctx.fillStyle = "rgba(255,255,255,0.2)";
+    ctx.fillRect(MARGIN, HEIGHT - 70, barW, 6);
+    ctx.fillStyle = BRAND.accent;
+    ctx.fillRect(MARGIN, HEIGHT - 70, (barW * slideNum) / totalSlides, 6);
+  }
 
   return canvas.toBuffer("image/png");
 }
-function getDriveClient() {
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// ---------------------------------------------------------------------------
+// Google Drive
+// ---------------------------------------------------------------------------
+
+async function getDriveClient() {
+  const { google } = await import("googleapis");
   const clientId = process.env.GDRIVE_CLIENT_ID?.trim();
   const clientSecret = process.env.GDRIVE_CLIENT_SECRET?.trim();
   const refreshToken = process.env.GDRIVE_REFRESH_TOKEN?.trim();
-
   if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error(
-      "Missing GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET, or GDRIVE_REFRESH_TOKEN."
-    );
+    throw new Error("Missing GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET, or GDRIVE_REFRESH_TOKEN.");
   }
-
   const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
   oauth2Client.setCredentials({ refresh_token: refreshToken });
-
   return google.drive({ version: "v3", auth: oauth2Client });
 }
 
 async function createDriveSubfolder(drive, parentId, folderName) {
   const res = await drive.files.create({
-    requestBody: {
-      name: folderName,
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [parentId],
-    },
+    requestBody: { name: folderName, mimeType: "application/vnd.google-apps.folder", parents: [parentId] },
     fields: "id",
   });
   return res.data.id;
 }
 
 async function uploadFileToDrive(drive, filePath, mimeType, folderId) {
-  const fileName = path.basename(filePath);
   await drive.files.create({
-    requestBody: {
-      name: fileName,
-      parents: [folderId],
-    },
-    media: {
-      mimeType,
-      body: fs.createReadStream(filePath),
-    },
+    requestBody: { name: path.basename(filePath), parents: [folderId] },
+    media: { mimeType, body: fs.createReadStream(filePath) },
     fields: "id",
   });
 }
 
-async function main() {
-  const folderId = process.env.GDRIVE_FOLDER_ID?.trim();
-  if (!folderId) {
-    throw new Error("Missing GDRIVE_FOLDER_ID environment variable.");
-  }
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
 
+const PREVIEW_PLAN = {
+  topic: "Max Push-Ups in One Set",
+  format: "rank_test",
+  hook: "HOW MANY PUSH-UPS CAN YOU DO?",
+  caption:
+    "Most people have never actually tested this. 👀\n\nOne set. Strict form. No resting on the floor.\n\nTest yourself today, then do it again in 30 days. The number goes up when you show up.\n\nComment your rank below 👇\n\nStart your streak: link in bio.\n\nWhat rank did you get?",
+  hashtags: ["#bisonarmy", "#homeworkout", "#pushupchallenge", "#calisthenicsbeginner", "#bodyweighttraining"],
+  slides: [
+    { headline: "HOW MANY PUSH-UPS CAN YOU DO? FIND YOUR RANK.", body: "One set. Strict form. Be honest.", photo_query: "push up" },
+    { headline: "HOW TO TEST", body: "Chest touches a fist on the floor\nBody stays in one straight line\nArms lock out at the top\nStop when your form breaks", photo_query: "push up form" },
+    { headline: "WHERE ARE YOU?", body: "Recruit: 0-9\nPrivate: 10-19", photo_query: "home workout" },
+    { headline: "THE TOP RANKS", body: "Sergeant: 20-34\nCommander: 35+\nClimb a rank: 3 sets at 60% of your max, every day for 2 weeks.", photo_query: "determination" },
+    { headline: "DROP YOUR RANK BELOW", body: "Comment your number, then start your streak with Bison Army and retest in 30 days.", photo_query: "strong" },
+  ],
+};
+
+async function main() {
   const history = readHistory();
-  const plan = await generateCarouselPlan(history.usedTopics);
-  const slides = plan.slides.slice(0, 5);
+  const formatKey = PREVIEW ? process.env.FORMAT || PREVIEW_PLAN.format : todaysFormat();
+  const { topic, cycleReset } = pickNextTopic(formatKey, history);
+  console.log(`Format: ${formatKey} | Topic: ${topic}`);
+
+  const plan = PREVIEW
+    ? normalizePlan(PREVIEW_PLAN, PREVIEW_PLAN.format, PREVIEW_PLAN.topic)
+    : await generateCarouselPlan(formatKey, topic);
 
   const dateTag = new Date().toISOString().slice(0, 10);
-  const localDir = path.resolve("tmp_output", dateTag);
+  const localDir = path.resolve(PREVIEW ? "preview_output" : "tmp_output", dateTag);
   fs.mkdirSync(localDir, { recursive: true });
 
   const uploadedFiles = [];
   const photoCredits = [];
+  const usedPhotoIds = new Set();
 
-  for (let i = 0; i < slides.length; i++) {
-    const slideNum = i + 1;
-    const { buffer: photoBuf, creditLine } = await fetchUnsplashPhoto(
-      slides[i].photo_query,
-      i
-    );
-    photoCredits.push(creditLine);
-
-    const pngBuf = await renderSlidePng(
-      photoBuf,
-      slides[i].overlay_text,
-      slideNum,
-      slides.length
-    );
-    const outFile = path.join(localDir, `slide-${slideNum}.png`);
-    fs.writeFileSync(outFile, pngBuf);
+  for (let i = 0; i < plan.slides.length; i++) {
+    let photoBuf = null;
+    if (!PREVIEW) {
+      const photo = await fetchUnsplashPhoto(plan.slides[i].photo_query, i, usedPhotoIds);
+      photoBuf = photo.buffer;
+      photoCredits.push(photo.creditLine);
+    }
+    const png = await renderSlidePng(photoBuf, plan.slides[i], i + 1, plan.slides.length, plan.format);
+    const outFile = path.join(localDir, `slide-${i + 1}.png`);
+    fs.writeFileSync(outFile, png);
     uploadedFiles.push({ filePath: outFile, mimeType: "image/png" });
   }
 
-  const hashtagLine = plan.hashtags.join(" ");
-  const fullCaption = `${plan.caption}\n\n${hashtagLine}`;
-
+  const fullCaption = `${plan.caption.trim()}\n\n${plan.hashtags.join(" ")}`;
   const captionFile = path.join(localDir, "caption.txt");
   fs.writeFileSync(
     captionFile,
-    `Topic: ${plan.topic}\nLabel: ${plan.label || ""}\n\n${fullCaption}\n\nPhoto Credits:\n${photoCredits.join(
-      "\n"
-    )}\n\nSlide Texts:\n${slides
-      .map((s, idx) => `${idx + 1}. ${s.overlay_text}`)
-      .join("\n")}\n`
+    [
+      `Format: ${FORMATS[plan.format].tag}`,
+      `Topic: ${plan.topic}`,
+      `Hook: ${plan.hook || ""}`,
+      "",
+      "===== CAPTION (copy from here) =====",
+      fullCaption,
+      "===== END CAPTION =====",
+      "",
+      "Posting tips:",
+      "- Reply to every comment in the first hour.",
+      "- Share the post to your Story with a poll or question sticker.",
+      "",
+      "Photo Credits:",
+      ...photoCredits,
+      "",
+      "Slide Texts:",
+      ...plan.slides.map((s, i) => `${i + 1}. ${s.headline} | ${s.body.replace(/\n/g, " / ")}`),
+      "",
+    ].join("\n")
   );
   uploadedFiles.push({ filePath: captionFile, mimeType: "text/plain" });
 
-  const drive = getDriveClient();
+  if (PREVIEW) {
+    console.log(`Preview written to ${localDir}`);
+    return;
+  }
+
+  const folderId = process.env.GDRIVE_FOLDER_ID?.trim();
+  if (!folderId) throw new Error("Missing GDRIVE_FOLDER_ID environment variable.");
+  const drive = await getDriveClient();
   const subfolderId = await createDriveSubfolder(
     drive,
     folderId,
-    `${dateTag} - ${plan.topic.slice(0, 40)}`
+    `${dateTag} - ${FORMATS[plan.format].tag} - ${plan.topic.slice(0, 40)}`
   );
-
   for (const item of uploadedFiles) {
     await uploadFileToDrive(drive, item.filePath, item.mimeType, subfolderId);
   }
 
-  // Start a fresh history cycle if all 15 topics were already used
-  history.usedTopics = plan.cycleReset
-    ? [plan.topic]
-    : [...history.usedTopics, plan.topic];
+  const prev = history.used[formatKey] || [];
+  history.used[formatKey] = cycleReset ? [topic] : [...prev, topic];
   saveHistory(history);
 
-  console.log(
-    `Uploaded carousel for topic "${plan.topic}" to Google Drive folder ${subfolderId}.`
-  );
+  console.log(`Uploaded ${plan.format} carousel "${plan.topic}" to Drive folder ${subfolderId}.`);
 }
 
 main().catch((err) => {
