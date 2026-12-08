@@ -46,13 +46,31 @@ function saveHistory(data) {
   );
 }
 
+const WEEKDAY_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+function torontoWeekday(date = new Date()) {
+  // Ask for the weekday name in Toronto directly. Older code turned a formatted
+  // date string back into a Date, which depends on the server's Node version.
+  const name = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Toronto",
+    weekday: "short",
+  }).format(date);
+  const index = WEEKDAY_INDEX[name];
+  if (index === undefined) throw new Error(`Could not work out weekday (got "${name}")`);
+  return index;
+}
+
 function todaysFormat(date = new Date()) {
-  if (process.env.FORMAT && FORMATS[process.env.FORMAT]) return process.env.FORMAT;
-  // Use Toronto time so a late-UTC run never lands on the wrong weekday
-  const weekday = new Date(
-    date.toLocaleString("en-US", { timeZone: "America/Toronto" })
-  ).getDay();
-  return WEEKLY_SCHEDULE[weekday];
+  const override = (process.env.FORMAT || "").trim();
+  if (override) {
+    if (!FORMATS[override]) {
+      throw new Error(`Unknown FORMAT "${override}". Use one of: ${Object.keys(FORMATS).join(", ")}`);
+    }
+    return override;
+  }
+  const format = WEEKLY_SCHEDULE[torontoWeekday(date)];
+  if (!FORMATS[format]) throw new Error(`No format scheduled for weekday ${torontoWeekday(date)}`);
+  return format;
 }
 
 function pickNextTopic(formatKey, history) {
@@ -470,13 +488,19 @@ async function main() {
   const history = readHistory();
   const formatKey = PREVIEW ? process.env.FORMAT || PREVIEW_PLAN.format : todaysFormat();
   const { topic, cycleReset } = pickNextTopic(formatKey, history);
-  console.log(`Format: ${formatKey} | Topic: ${topic}`);
+  console.log(
+    `Toronto time: ${new Date().toLocaleString("en-CA", { timeZone: "America/Toronto" })} | ` +
+      `Weekday: ${Object.keys(WEEKDAY_INDEX)[torontoWeekday()]} | ` +
+      `Trigger: ${process.env.GITHUB_EVENT_NAME || "local"} | ` +
+      `Format: ${formatKey}${(process.env.FORMAT || "").trim() ? " (manual override)" : ""} | Topic: ${topic}`
+  );
 
   const plan = PREVIEW
     ? normalizePlan(PREVIEW_PLAN, PREVIEW_PLAN.format, PREVIEW_PLAN.topic)
     : await generateCarouselPlan(formatKey, topic);
 
-  const dateTag = new Date().toISOString().slice(0, 10);
+  // Toronto date (YYYY-MM-DD), so an evening run isn't labelled with tomorrow's UTC date
+  const dateTag = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
   const localDir = path.resolve(PREVIEW ? "preview_output" : "tmp_output", dateTag);
   fs.mkdirSync(localDir, { recursive: true });
 
