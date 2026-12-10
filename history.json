@@ -1,16 +1,13 @@
 {
   "used": {
     "mission": [
-      "No-Equipment Push Day",
-      "Leg Day in Your Living Room"
+      "No-Equipment Push Day"
     ],
     "myth": [
-      "You Need a Gym to Build Muscle",
-      "You Need an Hour a Day to Get Fit"
+      "You Need a Gym to Build Muscle"
     ],
     "rank_test": [
-      "Max Push-Ups in One Set",
-      "Longest Plank Hold"
+      "Max Push-Ups in One Set"
     ]
   }
 }
