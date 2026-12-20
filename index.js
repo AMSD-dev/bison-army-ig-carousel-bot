@@ -36,7 +36,10 @@ function readHistory() {
   const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
   // Older history files only had a flat usedTopics list; those topics now
   // belong to the old system, so each format simply starts fresh.
-  return { used: parsed.used && typeof parsed.used === "object" ? parsed.used : {} };
+  return {
+    used: parsed.used && typeof parsed.used === "object" ? parsed.used : {},
+    log: Array.isArray(parsed.log) ? parsed.log : [],
+  };
 }
 
 function saveHistory(data) {
@@ -73,9 +76,11 @@ function todaysFormat(date = new Date()) {
   return format;
 }
 
-function pickNextTopic(formatKey, history) {
+function pickNextTopic(formatKey, history, driveUsed = []) {
   const topics = FORMATS[formatKey].topics;
-  const used = new Set((history.used[formatKey] || []).map((t) => t.toLowerCase()));
+  const used = new Set(
+    [...(history.used[formatKey] || []), ...driveUsed].map((t) => t.toLowerCase())
+  );
   const remaining = topics.filter((t) => !used.has(t.toLowerCase()));
   const cycleReset = remaining.length === 0;
   return { topic: (cycleReset ? topics : remaining)[0], cycleReset };
@@ -456,6 +461,44 @@ async function createDriveSubfolder(drive, parentId, folderName) {
   return res.data.id;
 }
 
+// Folders are named "YYYY-MM-DD - TAG - Topic". While uploading they end in
+// " (uploading)" so a half-finished run never counts as today's post.
+const UPLOADING_SUFFIX = " (uploading)";
+const FOLDER_NAME_RE = /^(\d{4}-\d{2}-\d{2}) - (.+?) - (.+)$/;
+
+async function listPostedFolders(drive, parentId) {
+  const folders = [];
+  let pageToken;
+  do {
+    const res = await drive.files.list({
+      q: `'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
+      fields: "nextPageToken, files(id, name)",
+      pageSize: 1000,
+      pageToken,
+    });
+    folders.push(...(res.data.files || []));
+    pageToken = res.data.nextPageToken;
+  } while (pageToken);
+
+  return folders
+    .filter((f) => !f.name.endsWith(UPLOADING_SUFFIX))
+    .map((f) => {
+      const m = f.name.match(FOLDER_NAME_RE);
+      return m ? { id: f.id, date: m[1], tag: m[2], topic: m[3] } : null;
+    })
+    .filter(Boolean);
+}
+
+// Topics of one format that already have a finished folder in Drive.
+// Older folder names cut the topic at 40 characters, so match on that prefix.
+function topicsUsedInDrive(posted, formatKey) {
+  const { tag, topics } = FORMATS[formatKey];
+  const names = posted.filter((p) => p.tag === tag).map((p) => p.topic.toLowerCase());
+  return topics.filter((t) =>
+    names.some((n) => n === t.toLowerCase() || n === t.slice(0, 40).toLowerCase())
+  );
+}
+
 async function uploadFileToDrive(drive, filePath, mimeType, folderId) {
   await drive.files.create({
     requestBody: { name: path.basename(filePath), parents: [folderId] },
@@ -487,11 +530,36 @@ const PREVIEW_PLAN = {
 async function main() {
   const history = readHistory();
   const formatKey = PREVIEW ? process.env.FORMAT || PREVIEW_PLAN.format : todaysFormat();
-  const { topic, cycleReset } = pickNextTopic(formatKey, history);
+  // Toronto date (YYYY-MM-DD), so an evening run isn't labelled with tomorrow's UTC date
+  const dateTag = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const force = process.env.FORCE === "true";
+
+  let drive = null;
+  let folderId = null;
+  let driveUsed = [];
+  if (!PREVIEW) {
+    folderId = process.env.GDRIVE_FOLDER_ID?.trim();
+    if (!folderId) throw new Error("Missing GDRIVE_FOLDER_ID environment variable.");
+    drive = await getDriveClient();
+    const posted = await listPostedFolders(drive, folderId);
+
+    // One post per day. Extra runs (backup schedule, re-runs, double clicks) stop here.
+    const today = posted.filter((p) => p.date === dateTag);
+    if (today.length > 0 && !force) {
+      console.log(
+        `Already posted today (${dateTag}): ${today.map((p) => `${p.tag} - ${p.topic}`).join("; ")}. ` +
+          `Nothing to do. Tick "force" on a manual run to make another one.`
+      );
+      return;
+    }
+    driveUsed = topicsUsedInDrive(posted, formatKey);
+  }
+
+  const { topic, cycleReset } = pickNextTopic(formatKey, history, driveUsed);
   console.log(
     `Toronto time: ${new Date().toLocaleString("en-CA", { timeZone: "America/Toronto" })} | ` +
       `Weekday: ${Object.keys(WEEKDAY_INDEX)[torontoWeekday()]} | ` +
-      `Trigger: ${process.env.GITHUB_EVENT_NAME || "local"} | ` +
+      `Trigger: ${process.env.GITHUB_EVENT_NAME || "local"}${force ? " (forced)" : ""} | ` +
       `Format: ${formatKey}${(process.env.FORMAT || "").trim() ? " (manual override)" : ""} | Topic: ${topic}`
   );
 
@@ -499,8 +567,6 @@ async function main() {
     ? normalizePlan(PREVIEW_PLAN, PREVIEW_PLAN.format, PREVIEW_PLAN.topic)
     : await generateCarouselPlan(formatKey, topic);
 
-  // Toronto date (YYYY-MM-DD), so an evening run isn't labelled with tomorrow's UTC date
-  const dateTag = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
   const localDir = path.resolve(PREVIEW ? "preview_output" : "tmp_output", dateTag);
   fs.mkdirSync(localDir, { recursive: true });
 
@@ -553,26 +619,54 @@ async function main() {
     return;
   }
 
-  const folderId = process.env.GDRIVE_FOLDER_ID?.trim();
-  if (!folderId) throw new Error("Missing GDRIVE_FOLDER_ID environment variable.");
-  const drive = await getDriveClient();
-  const subfolderId = await createDriveSubfolder(
-    drive,
-    folderId,
-    `${dateTag} - ${FORMATS[plan.format].tag} - ${plan.topic.slice(0, 40)}`
-  );
-  for (const item of uploadedFiles) {
-    await uploadFileToDrive(drive, item.filePath, item.mimeType, subfolderId);
+  // Full topic in the name (no 40-character cut), so Drive doubles as the topic history.
+  const finalName = `${dateTag} - ${FORMATS[plan.format].tag} - ${plan.topic}`;
+  const subfolderId = await createDriveSubfolder(drive, folderId, finalName + UPLOADING_SUFFIX);
+  try {
+    for (const item of uploadedFiles) {
+      await uploadFileToDrive(drive, item.filePath, item.mimeType, subfolderId);
+    }
+    await drive.files.update({ fileId: subfolderId, requestBody: { name: finalName } });
+  } catch (err) {
+    // Don't leave a half-filled folder behind; the next scheduled run will retry.
+    await drive.files
+      .update({ fileId: subfolderId, requestBody: { trashed: true } })
+      .catch(() => {});
+    throw err;
   }
 
   const prev = history.used[formatKey] || [];
   history.used[formatKey] = cycleReset ? [topic] : [...prev, topic];
+  history.log = [
+    ...history.log,
+    { date: dateTag, format: formatKey, topic, trigger: process.env.GITHUB_EVENT_NAME || "local" },
+  ].slice(-60);
   saveHistory(history);
 
-  console.log(`Uploaded ${plan.format} carousel "${plan.topic}" to Drive folder ${subfolderId}.`);
+  console.log(`Uploaded ${plan.format} carousel "${plan.topic}" to Drive folder "${finalName}".`);
+}
+
+function explainError(err) {
+  const msg = `${err?.message || ""} ${JSON.stringify(err?.response?.data || "")}`;
+  if (msg.includes("invalid_grant")) {
+    return (
+      "Google Drive refused the saved sign-in (invalid_grant). The refresh token has expired or was revoked. " +
+      "If your Google Cloud OAuth app is in 'Testing' mode, tokens expire after 7 days: set it to " +
+      "'In production' on the OAuth consent screen, then make a new GDRIVE_REFRESH_TOKEN."
+    );
+  }
+  if (/\b(429|503)\b|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(msg)) {
+    return "Gemini was busy or out of quota. The backup run later today will try again.";
+  }
+  if (msg.includes("Unsplash")) {
+    return "Unsplash request failed (often its 50-requests-per-hour limit). The backup run later today will try again.";
+  }
+  return null;
 }
 
 main().catch((err) => {
   console.error(err);
+  const hint = explainError(err);
+  if (hint) console.error(`\nWHAT THIS MEANS: ${hint}`);
   process.exit(1);
 });

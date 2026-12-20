@@ -1,6 +1,6 @@
 # bison-army-ig-carousel-bot
 
-Every day at 13:00 UTC, GitHub Actions makes a 5-slide Instagram carousel and a caption for Bison Army, then uploads them to Google Drive.
+Every day at 8:00 AM Toronto time (13:00 UTC), GitHub Actions makes a 5-slide Instagram carousel and a caption for Bison Army, then uploads them to Google Drive.
 
 ## Weekly content rotation
 
@@ -26,3 +26,15 @@ To edit the formats, topics, rank names, brand colour or weekly schedule, change
 - `FORMAT=myth npm start` makes a full post in one chosen format, using real APIs and the Drive upload.
 
 Secrets: `GEMINI_API_KEY`, `UNSPLASH_ACCESS_KEY`, `GDRIVE_FOLDER_ID`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `GDRIVE_REFRESH_TOKEN`.
+
+## One post a day, guaranteed
+
+- Backup runs at 11 AM and 3 PM cover the days when GitHub starts the 8 AM run late or skips it.
+- Before doing anything, the bot checks Google Drive. If a folder for today already exists, it stops. Backups, re-runs and double clicks can't make a second post.
+- To make an extra post anyway, use "Run workflow" and tick **force**.
+- While uploading, a folder is named "... (uploading)". If the upload fails, that folder goes to the trash and the next run tries again.
+- Drive folder names hold the full topic, so the bot can tell which topics were used even if history.json didn't get saved. Don't rename the folders inside the bot's Drive folder. Moving them out after you post is fine; history.json still remembers them.
+
+## When a run fails
+
+Open the failed run in the Actions tab, then the "Generate slides" step. If the bot recognizes the problem, a line starting with "WHAT THIS MEANS" explains it. The most common one is `invalid_grant`: Google's saved sign-in has expired. That happens every 7 days while your Google Cloud OAuth app is in "Testing" mode. Set it to "In production" and make a new refresh token once.
