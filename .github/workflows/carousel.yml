@@ -2,21 +2,36 @@ name: Scheduled Instagram Carousel
 
 on:
   schedule:
-    - cron: "0 13 * * *" # Runs daily at 13:00 UTC (8:00 AM EST)
+    # Main run at 8:00 AM Toronto (EST). GitHub sometimes starts scheduled runs late
+    # or skips them when it's busy, so two backup runs follow. The bot checks Google
+    # Drive first and stops if today's post already exists, so you never get doubles.
+    - cron: "0 13 * * *" # 8:00 AM EST
+    - cron: "0 16 * * *" # 11:00 AM EST (backup)
+    - cron: "0 20 * * *" # 3:00 PM EST (backup)
   workflow_dispatch: # Manual "Run workflow" button in GitHub
     inputs:
       format:
         description: "Optional format override (mission, myth, rank_test, mistakes, challenge, progression, mindset)"
         required: false
         default: ""
+      force:
+        description: "Make a post even if today's post already exists"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
+# Never let two runs work at the same time (e.g. a manual click during the scheduled run).
+concurrency:
+  group: carousel
+  cancel-in-progress: false
+
 jobs:
   build-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -39,11 +54,27 @@ jobs:
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           FORMAT: ${{ github.event.inputs.format }}
+          FORCE: ${{ github.event.inputs.force }}
         run: npm start
 
-      - name: Commit updated topic history
+      - name: Save topic history
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add history.json
-          git diff --staged --quiet || (git commit -m "chore: record generated carousel topic" && git push)
+          if git diff --staged --quiet; then
+            echo "No history change to save."
+            exit 0
+          fi
+          git commit -m "chore: record generated carousel topic"
+          # If the repo changed while the bot was running, catch up and try again
+          # instead of failing (a failed push is how the bot used to lose its place).
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed, retrying..."
+            sleep $((attempt * 5))
+          done
+          echo "Could not save history.json. The post is in Drive, and the bot also reads Drive to know which topics are used."
+          exit 1
