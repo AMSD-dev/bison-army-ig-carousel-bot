@@ -1,7 +1,8 @@
 {
   "used": {
     "mission": [
-      "No-Equipment Push Day"
+      "No-Equipment Push Day",
+      "Leg Day in Your Living Room"
     ],
     "myth": [
       "You Need a Gym to Build Muscle"
@@ -24,5 +25,13 @@
       "Why Motivation Fails",
       "Discipline Beats Willpower"
     ]
-  }
+  },
+  "log": [
+    {
+      "date": "2026-12-21",
+      "format": "mission",
+      "topic": "Leg Day in Your Living Room",
+      "trigger": "workflow_dispatch"
+    }
+  ]
 }
