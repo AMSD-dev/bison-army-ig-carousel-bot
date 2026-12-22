@@ -1,6 +1,6 @@
 # bison-army-ig-carousel-bot
 
-Every day at 8:00 AM Toronto time (13:00 UTC), GitHub Actions makes a 5-slide Instagram carousel and a caption for Bison Army, then uploads them to Google Drive.
+Every day, starting just after midnight Toronto time, GitHub Actions makes a 5-slide Instagram carousel and a caption for Bison Army, then uploads them to Google Drive.
 
 ## Weekly content rotation
 
@@ -29,7 +29,7 @@ Secrets: `GEMINI_API_KEY`, `UNSPLASH_ACCESS_KEY`, `GDRIVE_FOLDER_ID`, `GDRIVE_CL
 
 ## One post a day, guaranteed
 
-- Backup runs at 11 AM and 3 PM cover the days when GitHub starts the 8 AM run late or skips it.
+- GitHub often starts scheduled runs hours late or drops them, so the bot tries every 2 hours from 12:17 AM to 4:17 PM (Toronto). The first run that gets through makes the post, usually overnight.
 - Before doing anything, the bot checks Google Drive. If a folder for today already exists, it stops. Backups, re-runs and double clicks can't make a second post.
 - To make an extra post anyway, use "Run workflow" and tick **force**.
 - While uploading, a folder is named "... (uploading)". If the upload fails, that folder goes to the trash and the next run tries again.
