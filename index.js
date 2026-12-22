@@ -541,13 +541,18 @@ async function main() {
     folderId = process.env.GDRIVE_FOLDER_ID?.trim();
     if (!folderId) throw new Error("Missing GDRIVE_FOLDER_ID environment variable.");
     drive = await getDriveClient();
+    // history.json is the main record. Drive is only a second check, because
+    // folders get deleted after posting.
     const posted = await listPostedFolders(drive, folderId);
 
     // One post per day. Extra runs (backup schedule, re-runs, double clicks) stop here.
-    const today = posted.filter((p) => p.date === dateTag);
+    const today = [
+      ...history.log.filter((e) => e.date === dateTag).map((e) => `${FORMATS[e.format]?.tag || e.format} - ${e.topic}`),
+      ...posted.filter((p) => p.date === dateTag).map((p) => `${p.tag} - ${p.topic}`),
+    ];
     if (today.length > 0 && !force) {
       console.log(
-        `Already posted today (${dateTag}): ${today.map((p) => `${p.tag} - ${p.topic}`).join("; ")}. ` +
+        `Already posted today (${dateTag}): ${[...new Set(today)].join("; ")}. ` +
           `Nothing to do. Tick "force" on a manual run to make another one.`
       );
       return;

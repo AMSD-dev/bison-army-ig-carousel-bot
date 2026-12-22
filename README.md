@@ -30,10 +30,11 @@ Secrets: `GEMINI_API_KEY`, `UNSPLASH_ACCESS_KEY`, `GDRIVE_FOLDER_ID`, `GDRIVE_CL
 ## One post a day, guaranteed
 
 - GitHub often starts scheduled runs hours late or drops them, so the bot tries every 2 hours from 12:17 AM to 4:17 PM (Toronto). The first run that gets through makes the post, usually overnight.
-- Before doing anything, the bot checks Google Drive. If a folder for today already exists, it stops. Backups, re-runs and double clicks can't make a second post.
+- `history.json` is the bot's memory. It records every post (date, format, topic). Before doing anything, the bot checks it and stops if today is already done, so backups, re-runs and double clicks can't make a second post. It also uses it to avoid repeating topics.
+- As a second check, the bot also looks at the dated folders in Google Drive. You can delete those folders once you've posted.
 - To make an extra post anyway, use "Run workflow" and tick **force**.
 - While uploading, a folder is named "... (uploading)". If the upload fails, that folder goes to the trash and the next run tries again.
-- Drive folder names hold the full topic, so the bot can tell which topics were used even if history.json didn't get saved. Don't rename the folders inside the bot's Drive folder. Moving them out after you post is fine; history.json still remembers them.
+- Don't edit or replace `history.json` by hand. Every run fetches the newest copy before it starts, including re-runs.
 
 ## When a run fails
 
