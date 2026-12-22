@@ -6,7 +6,8 @@
     ],
     "myth": [
       "You Need a Gym to Build Muscle",
-      "You Need an Hour a Day to Get Fit"
+      "You Need an Hour a Day to Get Fit",
+      "Crunches Give You Abs"
     ],
     "rank_test": [
       "Max Push-Ups in One Set"
@@ -32,6 +33,12 @@
       "date": "2026-12-21",
       "format": "mission",
       "topic": "Leg Day in Your Living Room",
+      "trigger": "workflow_dispatch"
+    },
+    {
+      "date": "2026-12-22",
+      "format": "myth",
+      "topic": "Crunches Give You Abs",
       "trigger": "workflow_dispatch"
     }
   ]
