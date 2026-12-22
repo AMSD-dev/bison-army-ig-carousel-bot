@@ -33,12 +33,6 @@
       "format": "mission",
       "topic": "Leg Day in Your Living Room",
       "trigger": "workflow_dispatch"
-    },
-    {
-      "date": "2026-12-22",
-      "format": "myth",
-      "topic": "You Need an Hour a Day to Get Fit",
-      "trigger": "workflow_dispatch"
     }
   ]
 }
