@@ -2,12 +2,13 @@ name: Scheduled Instagram Carousel
 
 on:
   schedule:
-    # Main run at 8:00 AM Toronto (EST). GitHub sometimes starts scheduled runs late
-    # or skips them when it's busy, so two backup runs follow. The bot checks Google
-    # Drive first and stops if today's post already exists, so you never get doubles.
-    - cron: "0 13 * * *" # 8:00 AM EST
-    - cron: "0 16 * * *" # 11:00 AM EST (backup)
-    - cron: "0 20 * * *" # 3:00 PM EST (backup)
+    # GitHub often starts scheduled runs hours late (this repo has seen 4-8 hour
+    # delays) and sometimes drops them. So the bot tries every 2 hours from just
+    # after midnight Toronto time, at :17 past to avoid GitHub's busy top-of-hour.
+    # The first run that gets through makes the post, usually overnight, so it's
+    # waiting in Drive by morning. Every later run sees today's folder in Drive and
+    # stops in ~20 seconds, so there are never doubles.
+    - cron: "17 5,7,9,11,13,15,17,19,21 * * *" # 12:17 AM to 4:17 PM EST, every 2 hours
   workflow_dispatch: # Manual "Run workflow" button in GitHub
     inputs:
       format:
