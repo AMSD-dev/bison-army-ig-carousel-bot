@@ -10,7 +10,8 @@
       "Crunches Give You Abs"
     ],
     "rank_test": [
-      "Max Push-Ups in One Set"
+      "Max Push-Ups in One Set",
+      "Longest Plank Hold"
     ],
     "mistakes": [
       "Push-Up Mistakes"
@@ -40,6 +41,12 @@
       "format": "myth",
       "topic": "Crunches Give You Abs",
       "trigger": "workflow_dispatch"
+    },
+    {
+      "date": "2026-12-23",
+      "format": "rank_test",
+      "topic": "Longest Plank Hold",
+      "trigger": "schedule"
     }
   ]
 }
