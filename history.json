@@ -14,7 +14,8 @@
       "Longest Plank Hold"
     ],
     "mistakes": [
-      "Push-Up Mistakes"
+      "Push-Up Mistakes",
+      "Squat Mistakes"
     ],
     "challenge": [
       "The 7-Day Push-Up Ladder",
@@ -46,6 +47,12 @@
       "date": "2026-12-23",
       "format": "rank_test",
       "topic": "Longest Plank Hold",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-24",
+      "format": "mistakes",
+      "topic": "Squat Mistakes",
       "trigger": "schedule"
     }
   ]
