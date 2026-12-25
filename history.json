@@ -19,7 +19,8 @@
     ],
     "challenge": [
       "The 7-Day Push-Up Ladder",
-      "The 7-Day 15-Minute Streak Challenge"
+      "The 7-Day 15-Minute Streak Challenge",
+      "The 14-Day Plank Builder"
     ],
     "progression": [
       "Push-Up Progression: Wall to Archer"
@@ -53,6 +54,12 @@
       "date": "2026-12-24",
       "format": "mistakes",
       "topic": "Squat Mistakes",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-25",
+      "format": "challenge",
+      "topic": "The 14-Day Plank Builder",
       "trigger": "schedule"
     }
   ]
