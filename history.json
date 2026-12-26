@@ -23,7 +23,8 @@
       "The 14-Day Plank Builder"
     ],
     "progression": [
-      "Push-Up Progression: Wall to Archer"
+      "Push-Up Progression: Wall to Archer",
+      "Squat Progression: Chair Squat to Pistol"
     ],
     "mindset": [
       "Never Miss Twice",
@@ -60,6 +61,12 @@
       "date": "2026-12-25",
       "format": "challenge",
       "topic": "The 14-Day Plank Builder",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-26",
+      "format": "progression",
+      "topic": "Squat Progression: Chair Squat to Pistol",
       "trigger": "schedule"
     }
   ]
