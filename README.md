@@ -6,23 +6,30 @@ Every day, starting just after midnight Toronto time, GitHub Actions makes a 5-s
 
 Each day of the week has its own format, so the feed always has a mix of posts people save, share and comment on.
 
-| Day | Format | Goal |
+| Day | Format | The one request |
 | --- | --- | --- |
-| Mon | TODAY'S MISSION: a full 15-min workout to follow | Saves |
-| Tue | MYTH vs FACT | Shares |
-| Wed | RANK CHECK: self-test with rank tiers | Comments |
-| Thu | FORM CHECK: 3 common mistakes and fixes | Saves + shares |
-| Fri | CHALLENGE: a 7–30 day challenge to do with a friend | Shares + tags |
-| Sat | LEVEL UP: progression ladder, easiest to hardest | Saves |
-| Sun | DISCIPLINE: mindset post that ends with one rule | Shares |
+| Mon | TODAY'S MISSION | Save |
+| Tue | DISCIPLINE | Send to a friend |
+| Wed | INSIDE THE APP / RANK CHECK (take turns) | Start free / comment rank |
+| Thu | FORM CHECK / LEVEL UP (take turns) | Save |
+| Fri | DISCIPLINE | Send to a friend |
+| Sat | CHALLENGE / MYTH vs FACT (take turns) | Send to a friend |
+| Sun | DISCIPLINE | Send to a friend |
 
-To edit the formats, topics, rank names, brand colour or weekly schedule, change `content.js`. To change the slide design, edit `renderSlidePng` in `index.js`.
+To edit the formats, topics, rank names, brand colour or weekly schedule, change `content.js`. To change the slide design, edit `renderSlide` in `index.js`.
 
 `history.json` keeps track of which topics each format has used. Once a format has used all of its topics, it starts again from the top.
 
+## Pictures
+
+- Exercise slides use the app's own drawings (`assets/exercises`), and only when the slide names that exact exercise. Set `USE_EXERCISE_IMAGES = false` in `content.js` to turn them off.
+- The last slide always shows an app screenshot (`assets/app`). Replace those files when the app's design changes, keeping the names.
+- Discipline covers use our own photos first (`assets/photos`), then Unsplash. An Unsplash photo is only used if its description fits the scene, and never twice within 30 days. If nothing fits, the slide gets a plain dark background.
+- `reel.mp4` is a silent 9:16 version of the same slides, without "SWIPE". Add music in Instagram.
+
 ## Run it yourself
 
-- `npm run preview` makes a sample carousel in `preview_output/` without calling any APIs. Use it to check the design.
+- `npm run preview` makes a sample carousel in `preview_output/` without calling any APIs. Use it to check the design. `FORMAT=mission`, `mindset`, `app` or `rank_test` picks the sample.
 - `FORMAT=myth npm start` makes a full post in one chosen format, using real APIs and the Drive upload.
 
 Secrets: `GEMINI_API_KEY`, `UNSPLASH_ACCESS_KEY`, `GDRIVE_FOLDER_ID`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `GDRIVE_REFRESH_TOKEN`.
