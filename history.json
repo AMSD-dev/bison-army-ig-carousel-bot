@@ -29,7 +29,8 @@
     "mindset": [
       "Never Miss Twice",
       "Why Motivation Fails",
-      "Discipline Beats Willpower"
+      "Discipline Beats Willpower",
+      "The 2-Minute Minimum on Bad Days"
     ]
   },
   "log": [
@@ -68,6 +69,18 @@
       "format": "progression",
       "topic": "Squat Progression: Chair Squat to Pistol",
       "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-27",
+      "format": "mindset",
+      "topic": "The 2-Minute Minimum on Bad Days",
+      "trigger": "schedule"
+    }
+  ],
+  "images": [
+    {
+      "id": "own:runner-sunrise",
+      "date": "2026-12-27"
     }
   ]
 }
