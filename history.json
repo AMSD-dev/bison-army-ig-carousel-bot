@@ -2,7 +2,8 @@
   "used": {
     "mission": [
       "No-Equipment Push Day",
-      "Leg Day in Your Living Room"
+      "Leg Day in Your Living Room",
+      "Desk Worker Reset (Back, Hips, Posture)"
     ],
     "myth": [
       "You Need a Gym to Build Muscle",
@@ -75,12 +76,22 @@
       "format": "mindset",
       "topic": "The 2-Minute Minimum on Bad Days",
       "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-28",
+      "format": "mission",
+      "topic": "Desk Worker Reset (Back, Hips, Posture)",
+      "trigger": "schedule"
     }
   ],
   "images": [
     {
       "id": "own:runner-sunrise",
       "date": "2026-12-27"
+    },
+    {
+      "id": "unsplash:FmSUU9w_50s",
+      "date": "2026-12-28"
     }
   ]
 }
