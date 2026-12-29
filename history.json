@@ -31,7 +31,8 @@
       "Never Miss Twice",
       "Why Motivation Fails",
       "Discipline Beats Willpower",
-      "The 2-Minute Minimum on Bad Days"
+      "The 2-Minute Minimum on Bad Days",
+      "Stop Negotiating With Yourself"
     ]
   },
   "log": [
@@ -82,6 +83,12 @@
       "format": "mission",
       "topic": "Desk Worker Reset (Back, Hips, Posture)",
       "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-29",
+      "format": "mindset",
+      "topic": "Stop Negotiating With Yourself",
+      "trigger": "schedule"
     }
   ],
   "images": [
@@ -92,6 +99,10 @@
     {
       "id": "unsplash:FmSUU9w_50s",
       "date": "2026-12-28"
+    },
+    {
+      "id": "own:plank-dark",
+      "date": "2026-12-29"
     }
   ]
 }
