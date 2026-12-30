@@ -12,7 +12,8 @@
     ],
     "rank_test": [
       "Max Push-Ups in One Set",
-      "Longest Plank Hold"
+      "Longest Plank Hold",
+      "Bodyweight Squats in 60 Seconds"
     ],
     "mistakes": [
       "Push-Up Mistakes",
@@ -88,6 +89,12 @@
       "date": "2026-12-29",
       "format": "mindset",
       "topic": "Stop Negotiating With Yourself",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-30",
+      "format": "rank_test",
+      "topic": "Bodyweight Squats in 60 Seconds",
       "trigger": "schedule"
     }
   ],
