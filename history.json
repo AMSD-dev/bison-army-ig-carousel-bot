@@ -26,7 +26,8 @@
     ],
     "progression": [
       "Push-Up Progression: Wall to Archer",
-      "Squat Progression: Chair Squat to Pistol"
+      "Squat Progression: Chair Squat to Pistol",
+      "Plank Progression: Knees to Long-Lever"
     ],
     "mindset": [
       "Never Miss Twice",
@@ -95,6 +96,12 @@
       "date": "2026-12-30",
       "format": "rank_test",
       "topic": "Bodyweight Squats in 60 Seconds",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-31",
+      "format": "progression",
+      "topic": "Plank Progression: Knees to Long-Lever",
       "trigger": "schedule"
     }
   ],
