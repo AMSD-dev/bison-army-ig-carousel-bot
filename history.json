@@ -34,7 +34,8 @@
       "Why Motivation Fails",
       "Discipline Beats Willpower",
       "The 2-Minute Minimum on Bad Days",
-      "Stop Negotiating With Yourself"
+      "Stop Negotiating With Yourself",
+      "Show-Up Days Matter More Than PR Days"
     ]
   },
   "log": [
@@ -103,6 +104,12 @@
       "format": "progression",
       "topic": "Plank Progression: Knees to Long-Lever",
       "trigger": "schedule"
+    },
+    {
+      "date": "2027-01-01",
+      "format": "mindset",
+      "topic": "Show-Up Days Matter More Than PR Days",
+      "trigger": "schedule"
     }
   ],
   "images": [
@@ -117,6 +124,10 @@
     {
       "id": "own:plank-dark",
       "date": "2026-12-29"
+    },
+    {
+      "id": "own:push-up-dusk",
+      "date": "2027-01-01"
     }
   ]
 }
